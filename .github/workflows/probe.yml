@@ -6,7 +6,7 @@ on:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: enable kvm
@@ -20,7 +20,7 @@ jobs:
           curl -sL -o pb3.zip "https://github.com/ibrahimlastyinit-ctrl/pb3-work/releases/download/v6/pb3.zip"
           mkdir -p apks && unzip -o -q pb3.zip -d apks
           ls -la apks
-      - name: emulator
+      - name: run
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -30,4 +30,17 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 4096
           script: |
-            bash scripts/run.sh
+            bash scripts/run.sh || true
+      - name: collect
+        if: always()
+        run: |
+          ls -la pb3data.tar shot1.png 2>/dev/null || true
+          find . -maxdepth 2 -name "*.png" -o -maxdepth 2 -name "*.tar" | head
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pb3data
+          path: |
+            pb3data.tar
+            shot*.png
+          if-no-files-found: warn
