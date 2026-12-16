@@ -6,7 +6,7 @@ on:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
       - name: enable kvm
@@ -15,7 +15,6 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm || true
-          egrep -c '(vmx|svm)' /proc/cpuinfo || true
       - name: fetch apks
         run: |
           curl -sL -o pb3.zip "https://github.com/ibrahimlastyinit-ctrl/pb3-work/releases/download/v6/pb3.zip"
@@ -24,32 +23,40 @@ jobs:
       - name: emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 30
+          api-level: 34
           target: google_apis
           arch: x86_64
-          profile: pixel_5
+          profile: pixel_6
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 4096
           script: |
             adb wait-for-device
-            echo "ABI: $(adb shell getprop ro.product.cpu.abi)"
-            echo "SDK: $(adb shell getprop ro.build.version.sdk)"
-            adb install-multiple -r apks/base.apk apks/split_config.arm64_v8a.apk apks/split_config.en.apk apks/split_config.xxhdpi.apk apks/split_gpdeku.apk apks/split_gpdeku.config.arm64_v8a.apk 2>&1 | tail -20 || true
-            adb shell pm list packages | grep -i apex || echo "NOT INSTALLED"
-            adb shell am start -W -n net.apex_designs.pb3/net.apex_designs.pb3.PaybackActivity 2>&1 | tail -20 || true
-            sleep 120
-            adb shell dumpsys window | grep -i mCurrentFocus || true
-            adb logcat -d -t 600 2>/dev/null | grep -iE "apex|payback|vulkan|fatal|abort" | tail -80 || true
-            adb root || true
-            sleep 5
-            adb shell ls -la /data/data/net.apex_designs.pb3/ 2>&1 || true
-            adb shell ls -la /data/data/net.apex_designs.pb3/files/ 2>&1 || true
-            adb shell 'for f in /data/data/net.apex_designs.pb3/files/*; do echo "== $f"; ls -l "$f"; done' 2>&1 || true
+            echo "SDK=$(adb shell getprop ro.build.version.sdk)"
+            echo "ABILIST=$(adb shell getprop ro.product.cpu.abilist)"
+            adb install-multiple -r apks/base.apk apks/split_config.arm64_v8a.apk apks/split_config.en.apk apks/split_config.xxhdpi.apk apks/split_gpdeku.apk apks/split_gpdeku.config.arm64_v8a.apk 2>&1 | tail -30 || true
+            if adb shell pm list packages | grep -q apex_designs; then
+              echo "INSTALL=ok"
+              adb shell am start -W -n net.apex_designs.pb3/net.apex_designs.pb3.PaybackActivity 2>&1 | tail -15 || true
+              sleep 180
+              echo "--- focus ---"; adb shell dumpsys window 2>/dev/null | grep -i mCurrentFocus || true
+              echo "--- proc ---"; adb shell ps -A 2>/dev/null | grep -i apex || true
+              adb logcat -d 2>/dev/null | grep -iE "apex|payback|vulkan|abort|FATAL|UnsatisfiedLink|dlopen" | tail -120 || true
+              adb root || true
+              sleep 6
+              echo "--- data ---"
+              adb shell ls -la /data/data/net.apex_designs.pb3/ 2>&1 || true
+              adb shell ls -la /data/data/net.apex_designs.pb3/files/ 2>&1 || true
+              adb shell 'find /data/data/net.apex_designs.pb3 /sdcard/Android/data/net.apex_designs.pb3 -type f 2>/dev/null | head -60' || true
+            else
+              echo "INSTALL=failed"
+              adb shell getprop ro.dalvik.vm.native.bridge || true
+            fi
       - name: pull data
         if: always()
         run: |
           adb root || true
-          adb shell 'tar -cf /sdcard/pb3data.tar /data/data/net.apex_designs.pb3 2>/dev/null' || true
+          sleep 3
+          adb shell 'tar -cf /sdcard/pb3data.tar /data/data/net.apex_designs.pb3 /sdcard/Android/data/net.apex_designs.pb3 2>/dev/null' || true
           adb pull /sdcard/pb3data.tar ./pb3data.tar || true
           ls -la pb3data.tar || true
       - uses: actions/upload-artifact@v4
